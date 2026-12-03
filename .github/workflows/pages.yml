@@ -12,8 +12,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - run: bash tools/fetch-data.sh
-      - run: python3 tools/export-web.py red-flowers-source.webm public-demo
+      - run: |
+          mkdir -p public-demo
+          sha256sum -c web/evidence/SHA256SUMS
+          cp web/{index.html,style.css,app.mjs,sampler.mjs} public-demo/
+          cp web/evidence/{frames.json,red-flowers.mp4} public-demo/
+          cp fixtures/staged/proof-10s/clip.mp4 public-demo/proof.mp4
       - run: node tools/verify-web.mjs
       - if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v4
