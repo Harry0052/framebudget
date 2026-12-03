@@ -9,3 +9,6 @@ compile_commands.json
 __pycache__/
 *.pyc
 .venv/
+
+/public-demo/
+/red-flowers-source.webm

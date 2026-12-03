@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { select, summarize } from '../web/sampler.mjs';
+const { proof, open } = JSON.parse(readFileSync(new URL('../public-demo/frames.json',import.meta.url)));
+const full=summarize(proof,select(proof.frames,'full',1,proof.motion));
+const uniform=summarize(proof,select(proof.frames,'uniform',1,proof.motion));
+assert.deepEqual([full.hits,full.total,full.calls,full.alarms],[2,2,200,0]);
+assert.deepEqual([uniform.hits,uniform.total,uniform.calls,uniform.alarms],[1,2,10,0]);
+assert.equal(uniform.outcomes.find(x=>x.id==='proof-short').hit,false);
+assert.equal(open.frames.length,240);
+assert.ok(open.frames.some(([,fraction])=>fraction>0));
+assert.equal(summarize(open,select(open.frames,'uniform',5,open.motion)).total,null);
+assert.throws(()=>select(proof.frames,'uniform',0,proof.motion),RangeError);
+console.log('Staged fixture parity, open media, missing-label handling, and input bound passed.');

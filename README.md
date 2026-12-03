@@ -1,5 +1,9 @@
 # FrameBudget
 
+[![CI](https://github.com/Harry0052/framebudget/actions/workflows/ci.yml/badge.svg)](https://github.com/Harry0052/framebudget/actions/workflows/ci.yml) · [MIT](LICENSE) · [Live demo](https://framebudget-demo.harrymalhi.chatgpt.site)
+
+See [browser demo reproduction and source licenses](docs/data-sources.md). Use `python3 -m http.server 8080 --directory public-demo` to open the export locally.
+
 FrameBudget compares frame budgets against short staged events. It answers a narrow question for one fixed camera: if the same color-and-region detector runs on every frame, on a uniform clock, or only after a bounded motion trigger, which labeled zone intrusions does each policy miss, and how many frames were decoded versus how many times the detector ran.
 
 The clips in this repository are synthetic. A red square stands in for a foam parcel entering a marked empty zone. The report describes that clip. It is not a detector of real emergencies, and it is not a protective or operational control.
