@@ -2,6 +2,8 @@
 
 **Live demo:** https://harry0052.github.io/framebudget/
 
+`.github/workflows/pages.yml` publishes that site with `actions/configure-pages`, `actions/upload-pages-artifact`, and `actions/deploy-pages`. The repository has to use GitHub Actions as its Pages source (`build_type=workflow`) before the URL serves the bundle.
+
 Secondary copy: https://framebudget-demo.harrymalhi.chatgpt.site
 
 [![CI](https://github.com/Harry0052/framebudget/actions/workflows/ci.yml/badge.svg)](https://github.com/Harry0052/framebudget/actions/workflows/ci.yml)
