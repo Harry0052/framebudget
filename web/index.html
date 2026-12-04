@@ -1,16 +1,46 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FrameBudget | Sampling workbench</title><link rel="stylesheet" href="style.css"><script type="module" src="app.mjs"></script></head>
-<body><main><header><p class="eyebrow">FRAMEBUDGET / OFFLINE EVALUATION</p><h1>What gets missed between frames?</h1><p>Compare frame budgets against the same measured color signal. Change the policy to see which timestamps reach the detector.</p></header>
-<section class="workbench" aria-label="Sampling workbench">
-<fieldset><legend>Experiment</legend>
-<label>Clip <select id="clip"><option value="proof">Controlled proxy · two events</option><option value="open">Open footage · red flowers</option></select></label>
-<label>Sampling policy <select id="policy"><option value="full">Full frame</option><option value="uniform" selected>Uniform</option><option value="motion">Motion triggered</option></select></label>
-<label>Budget <select id="hz"><option>1</option><option>2</option><option>5</option><option>10</option><option>20</option></select> Hz</label>
-</fieldset>
-<div class="content"><div><video controls muted playsinline preload="metadata" aria-label="Experiment clip"></video><p id="provenance"></p></div>
-<div><h2>Results</h2><dl id="metrics" aria-live="polite"><dt>Status</dt><dd>Loading measured frame data…</dd></dl>
-<ul id="events" aria-label="Annotated event outcomes"></ul></div></div>
-<h2>Observed signal and selected frames</h2><p>Line: red-pixel fraction. Dots: detector calls; red dots passed the color threshold. Horizontal scale: elapsed time.</p>
-<svg viewBox="0 0 800 140" role="img" aria-labelledby="chart-title"><title id="chart-title">Measured red-pixel fraction over time</title><path id="line" fill="none" stroke="#172a57" stroke-width="2"/><g id="picks"></g></svg>
-</section><p class="scope"><strong>Limits:</strong> A color-and-motion teaching benchmark, never a real safety monitor. Frame counts measure detector calls, not wall-clock time or power. No camera access or uploads.</p></main></body></html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FrameBudget — Chrome frame slices against one refresh</title>
+  <meta name="description" content="Scores real Perfetto Chrome traces against a 16.666 ms refresh. The page is JavaScript. The engine is C++.">
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%23f6f3ec' width='32' height='32'/%3E%3Cpath d='M16 4v24' stroke='%239a3412' stroke-width='2'/%3E%3Cpath d='M6 22h8M18 12h8' stroke='%231c1915' stroke-width='2'/%3E%3C/svg%3E">
+</head>
+<body>
+  <header class="top">
+    <p class="brand">FrameBudget</p>
+    <p class="lang">C++17 engine · JavaScript view · not WebAssembly</p>
+  </header>
+  <main>
+    <p class="eyebrow" id="eyebrow">Perfetto test trace</p>
+    <h1 id="finding">Loading the measured frame slices…</h1>
+    <div class="stats" id="stats" hidden></div>
+    <p class="method" id="method"></p>
+    <p class="source" id="source"></p>
+
+    <section class="bench" aria-labelledby="bench-title">
+      <div class="bench-head">
+        <h2 id="bench-title">The slices, against the same line</h2>
+        <div class="picker" id="picker" role="tablist" aria-label="Trace"></div>
+      </div>
+      <div id="panels"></div>
+    </section>
+
+    <section class="notes">
+      <h2>How to read the line</h2>
+      <p>A slice counts as over the line when its duration is greater than 16,666 µs. That is the refresh interval written into every <code>Scheduler::BeginImplFrame</code> on the Pixel 6 trace (740 events, minimum and maximum both 16,666 µs). The scroll trace does not record that field. Its own median gap between VSync timestamps is shown next to the line.</p>
+      <p><code>EventLatency</code> is Chrome’s latency for one input event. <code>PipelineReporter</code> duration is pipeline latency until presentation. Chrome’s <code>STATE_DROPPED</code> label is a separate field. On the Pixel 6 trace the two dropped reporters are shorter than 16.666 ms, and every presented reporter is longer. The duration is not the dropped-frame flag.</p>
+      <p>The synthetic clips under <code>fixtures/</code> are a sampler self-check. They are not this page and they are not a device measurement.</p>
+    </section>
+  </main>
+  <footer>
+    <p>Apache-2.0 traces from <a href="https://github.com/google/perfetto">google/perfetto</a>. Engine source is MIT. No upload, no account, no camera.</p>
+  </footer>
+  <noscript>
+    <p>All 265 touch-move latencies finished in 7.170 ms or less. All 7 fling updates took between 45.809 ms and 47.876 ms. 84 of 248 gesture-scroll updates ran past 16.666 ms. Source: Perfetto <code>scrolling_with_blocked_nonblocked_frames.pftrace</code>, Apache-2.0, build fingerprint google/bramble. JavaScript is required for the charts. The browser scorer is not WebAssembly.</p>
+  </noscript>
+  <script type="module" src="app.mjs"></script>
+</body>
+</html>

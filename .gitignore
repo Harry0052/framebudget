@@ -12,3 +12,4 @@ __pycache__/
 
 /public-demo/
 /red-flowers-source.webm
+.cache/

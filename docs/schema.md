@@ -101,11 +101,21 @@ Each clip also has `ground_truth`, `full_frame_recall`, `sha256`, `media`, and `
 
 `recommendation.max_misses` is the decision threshold. The chosen policy is the eligible row with the fewest detector calls. Eligibility is `sampling_misses + detector_misses <= max_misses` on the whole dataset. The reason string repeats that threshold.
 
+## Trace extract
+
+`data/frames.json` is schema `framebudget.traces/1`. `framebudget traces --input` reads it. Durations are integer microseconds. A sample is `[t_us, dur_us]` with `t_us` measured from the first sample in that series and non-decreasing.
+
+A row is over budget when `dur_us > budget_us`. `budget_us` in the committed file is 16666. The midpoint reported as `mid_us` is the duration at index `rows / 2` after sorting ascending.
+
+The command rejects the file with category `invalid_trace` when the schema is wrong, a sample is not a pair of non-negative integers, times go backwards, `rows` does not match `samples`, or the file is larger than 2 MiB. A missing file is `io_error`. Both exit 3.
+
+Stdout is a JSON object with `status` `complete`, `budget_us`, and one object per trace. Each series object has `rows`, `over_budget`, `within_budget`, `min_us`, `max_us`, and `mid_us`.
+
 ## Exit codes
 
 | Code | Meaning |
 | --- | --- |
 | 0 | Success. Stdout is JSON. |
 | 2 | Usage. Stderr is a JSON error with `category` `usage`. |
-| 3 | Rejected input. `category` is one of the tokens above. |
+| 3 | Rejected input. `category` names the reason (`invalid_trace`, `io_error`, or a media/label token above). |
 | 4 | Unexpected failure. |

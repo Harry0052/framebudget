@@ -1,5 +1,7 @@
 # Grokbot progress
 
+Historical log of the 0.1.0 staged-clip release. The current demo is the Perfetto trace scorer described in the README.
+
 Summary: P01–P07 PASS. The public pull request is open. `main` is unchanged. Tag `v0.1.0` points at the commit whose GitHub Actions run completed green.
 
 ## P07 — Publish and verify on GitHub

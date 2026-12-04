@@ -1,0 +1,19 @@
+name: Trace data
+description: A question or correction about a Perfetto trace, its licence, or a scored count
+title: ""
+labels: []
+body:
+  - type: input
+    id: trace
+    attributes:
+      label: Trace file or series id
+      placeholder: bramble-scroll / touch-moved
+    validations:
+      required: true
+  - type: textarea
+    id: detail
+    attributes:
+      label: What looks wrong
+      description: Point at the source URL, the SHA-256, or the count in docs/validation.md.
+    validations:
+      required: true
