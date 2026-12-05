@@ -1,5 +1,7 @@
 # Project contract
 
+The public demo is the Perfetto trace scorer in the README. This contract is the original staged-clip sampler, which remains as `framebudget compare --dataset staged`. Its numbers are a fixture self-check, not the demo.
+
 Status: accepted for implementation after the P01 overlap review (`docs/overlap.md`). Decision there is **proceed**.
 
 ## User and task

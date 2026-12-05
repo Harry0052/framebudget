@@ -1,0 +1,25 @@
+name: Bug
+description: A wrong score, a crash, or a docs claim that does not match the command output
+title: ""
+labels: []
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Include the command, the exit code, and the JSON status if the tool printed one.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit or version
+      placeholder: framebudget --version
+    validations:
+      required: true

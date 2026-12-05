@@ -35,13 +35,31 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
-      - name: Demo
+      - name: Score Perfetto traces
+        run: ./build/framebudget traces --input data/frames.json --output out/traces
+
+      - name: Check the JavaScript scorer
+        run: node tools/verify-web.mjs
+
+      - name: Re-extract the pinned traces
+        run: |
+          python3 tools/extract_frames.py --out /tmp/frames.check.json
+          diff -u data/frames.json /tmp/frames.check.json
+
+      - name: Staged fixture
         run: ./build/framebudget compare --dataset staged --budgets 1,2,5 --output out/demo
 
-      - name: Upload demo report
+      - name: Upload trace report
         uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
         with:
-          name: demo-report
+          name: trace-report
+          path: out/traces/report.json
+          if-no-files-found: error
+
+      - name: Upload staged fixture report
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: staged-fixture-report
           path: |
             out/demo/report.json
             out/demo/report.html

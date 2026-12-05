@@ -3,6 +3,8 @@ FrameBudget
 Copyright (c) 2026 Harry Malhi
 Licensed under the MIT License. See LICENSE.
 
+Third-party notices are in THIRD_PARTY_NOTICES.
+
 Third-party components used by this tree or by the documented build:
 
 - nlohmann/json 3.11.3, MIT License. The single header and its license are under third_party/nlohmann/.

@@ -3,6 +3,7 @@
 
 #include "error.hpp"
 #include "evaluate.hpp"
+#include "frame_trace.hpp"
 #include "labels.hpp"
 #include "media.hpp"
 #include "report.hpp"
@@ -121,10 +122,11 @@ std::string help_text() {
   return
       "framebudget " FRAMEBUDGET_VERSION
       "\n"
-      "Compare frame budgets against short staged zone-intrusion events.\n"
-      "This scores synthetic clips only. It is not a safety control and it does not detect real emergencies.\n"
+      "Score real Chrome and Perfetto frame slices against a refresh budget.\n"
+      "The browser page is a JavaScript view of the same extract. It is not WebAssembly.\n"
       "\n"
       "Usage\n"
+      "  framebudget traces --input data/frames.json [--output DIR]\n"
       "  framebudget validate --media CLIP --labels LABELS [--timestamps LOG] [--data DIR]\n"
       "  framebudget eval --media CLIP --labels LABELS --policy full|uniform|motion [--budget N]\n"
       "                   [--timestamps LOG] [--output DIR] [--score-trace]\n"
@@ -133,11 +135,13 @@ std::string help_text() {
       "  framebudget --help\n"
       "  framebudget --version\n"
       "\n"
-      "From the repository root the staged demo is:\n"
-      "  framebudget compare --dataset staged --budgets 1,2,5 --output out/demo\n"
+      "traces reads the checked-in extract of Apache-2.0 Perfetto test traces.\n"
+      "A duration counts as over budget when it is greater than budget_us in that file\n"
+      "(16666 µs). compare still scores the synthetic fixture clips; those clips are\n"
+      "not the public demo and they are not a measurement of a real device.\n"
       "\n"
-      "Stdout is JSON. Diagnostics and the text table go to stderr. Exit 0 is success,\n"
-      "2 is usage, 3 is a rejected input, 4 is an unexpected failure.\n"
+      "Stdout is JSON. The text table goes to stderr. Exit 0 is success, 2 is usage,\n"
+      "3 is a rejected input, 4 is an unexpected failure.\n"
       "\n"
       "Limits\n"
       "  --max-bytes N     reject media larger than N bytes (default 8388608)\n"
@@ -291,6 +295,72 @@ int cmd_compare(const Args& args) {
   return 0;
 }
 
+nlohmann::json score_json(const SeriesScore& score) {
+  return {{"rows", score.rows},
+          {"over_budget", score.over_budget},
+          {"within_budget", score.within_budget},
+          {"min_us", score.min_us},
+          {"max_us", score.max_us},
+          {"mid_us", score.mid_us}};
+}
+
+int cmd_traces(const Args& args) {
+  const auto input = args.get("--input");
+  if (!input) throw Error("usage", "traces needs --input PATH to a frames.json extract.");
+  const TraceDocument doc = load_trace_document(*input);
+  nlohmann::json traces = nlohmann::json::array();
+  std::cerr << "budget_us " << doc.budget_us << "\n";
+  for (const TraceRecord& trace : doc.traces) {
+    nlohmann::json series_json = nlohmann::json::array();
+    std::cerr << trace.id << "  slices " << trace.slice_rows << "  " << trace.file << "\n";
+    for (const TraceSeries& series : trace.series) {
+      const SeriesScore score = score_series(series, doc.budget_us);
+      std::cerr << "  " << series.id << "  rows " << score.rows << "  over " << score.over_budget << "  within "
+                << score.within_budget << "  min_us " << score.min_us << "  mid_us " << score.mid_us << "  max_us "
+                << score.max_us << "\n";
+      nlohmann::json row = score_json(score);
+      row["id"] = series.id;
+      row["slice"] = series.slice;
+      row["event_type"] = series.event_type;
+      series_json.push_back(std::move(row));
+    }
+    nlohmann::json trace_json = {{"id", trace.id},
+                                 {"file", trace.file},
+                                 {"sha256", trace.sha256},
+                                 {"licence", trace.licence},
+                                 {"fingerprint", trace.fingerprint},
+                                 {"slice_rows", trace.slice_rows},
+                                 {"budget_recorded", trace.budget_recorded},
+                                 {"series", series_json}};
+    if (trace.vsync.present) {
+      trace_json["vsync_gap_mid_us"] = trace.vsync.mid_us;
+      trace_json["vsync_gaps"] = trace.vsync.gaps;
+      std::cerr << "  vsync gaps " << trace.vsync.gaps << "  mid_us " << trace.vsync.mid_us << "\n";
+    }
+    if (trace.begin_impl_frame.present) {
+      trace_json["begin_impl_frames"] = trace.begin_impl_frame.events;
+      trace_json["interval_us_min"] = trace.begin_impl_frame.min_us;
+      trace_json["interval_us_max"] = trace.begin_impl_frame.max_us;
+      std::cerr << "  begin_impl_frames " << trace.begin_impl_frame.events << "  interval_us "
+                << trace.begin_impl_frame.min_us << "\n";
+    }
+    traces.push_back(std::move(trace_json));
+  }
+  nlohmann::json summary = {{"status", "complete"},
+                            {"schema", doc.schema},
+                            {"budget_us", doc.budget_us},
+                            {"tool_version", FRAMEBUDGET_VERSION},
+                            {"traces", traces}};
+  if (const auto output = args.get("--output")) {
+    const std::filesystem::path directory{*output};
+    write_under(directory, "report.json", summary.dump(2) + "\n");
+    std::cerr << "wrote " << (directory / "report.json").string() << "\n";
+    summary["report_json"] = (directory / "report.json").string();
+  }
+  std::cout << summary.dump(2) << "\n";
+  return 0;
+}
+
 }  // namespace
 
 int run_cli(int argc, char** argv) {
@@ -308,6 +378,7 @@ int run_cli(int argc, char** argv) {
     if (args.positionals.size() != 1) {
       throw Error("usage", "unexpected extra argument \"" + args.positionals[1] + "\". See framebudget --help.");
     }
+    if (command == "traces") return cmd_traces(args);
     if (command == "validate") return cmd_validate(args);
     if (command == "eval") return cmd_eval(args);
     if (command == "compare") return cmd_compare(args);

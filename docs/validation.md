@@ -1,14 +1,15 @@
 # Validation
 
-Recorded on 2026-11-23. The checks below are measurements on the synthetic fixtures in this repository, not on an external dataset and not on a live camera.
+Recorded on 2026-12-04. The numbers below were printed by the commands on this machine. A duration is over budget when it is greater than 16,666 µs. The midpoint is the value at index `n // 2` after sorting durations ascending. For an even count that is the upper of the two central values.
+
+There is no model and no error rate against a hidden label set. The check is that a fresh extract matches the committed file, and that the C++ scorer and the JavaScript scorer print the same counts from it. Mismatches against the locked counts below: 0.
 
 ## Host
 
-- Linux 6.12.113+, 4 CPUs
-- g++ 13.3.0, CMake 3.28.3
-- OpenCV 4.6.0 (`libopencv-dev`), video backend `FFMPEG` as reported by the tool
-- libavutil 58.29.100, dynamically linked
-- Fixture tree: 29 files, 410805 bytes
+- Linux 6.12.115+, x86_64
+- g++ 13.3.0, CMake 3.28.3, OpenCV 4.6.0
+- `trace_processor_shell` v59.1, SHA-256 `2434129a3af4dc9e2034a476f7b76447b490975213e301769310d3bd0d5d6458`
+- Node.js 22.23.5 for `tools/verify-web.mjs`
 
 ## Commands
 
@@ -16,68 +17,48 @@ Recorded on 2026-11-23. The checks below are measurements on the synthetic fixtu
 CXX=g++ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ctest --test-dir build --output-on-failure
-./build/framebudget compare --dataset staged --budgets 1,2,5 --output out/demo
+./build/framebudget traces --input data/frames.json --output out/traces
+node tools/verify-web.mjs
+python3 tools/extract_frames.py --out /tmp/frames.check.json
+diff -q data/frames.json /tmp/frames.check.json
 CXX=g++ cmake -S . -B build-san -DCMAKE_BUILD_TYPE=Debug -DFRAMEBUDGET_SANITIZERS=ON
 cmake --build build-san -j
-./build-san/framebudget_tests
+ctest --test-dir build-san --output-on-failure
 ```
 
-`ctest` on the release build: 1/1 passed in 0.22 s. The ASan/UBSan binary printed `ok` after `VideoCapture` was pinned to `CAP_FFMPEG`. An earlier sanitizer run leaked inside OpenCV's gphoto camera probe; that probe is not used now.
+Release `ctest`: 1/1 passed in 0.33 s. Address and undefined-behavior sanitizers: 1/1 passed in 1.45 s. `diff` reported the re-extract identical to `data/frames.json`. `node tools/verify-web.mjs` printed that the JavaScript scorer matched the extract.
 
-One `compare` of the staged set took 0.15 s. The performance budget for this demo is 5 seconds. 0.15 s is inside it.
+## Measured counts
 
-## Acceptance evidence
+`framebudget traces` on the committed extract, budget 16666 µs.
 
-Clip `proof-10s`, SHA-256 `4a53d434632e7e5afb449ee5d64e62d488c5a91734be6049257744228a88f44e`. These numbers match `fixtures/staged/proof-10s/expected.json`, which is the frame-index schedule (200 frames, short frames 44–48, long frames 120–160, uniform 1 Hz indices 0,20,…,180), not a copy of an earlier program dump.
+| Trace | Series | Rows | Over | Within | Min µs | Mid µs | Max µs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| bramble-scroll | touch-moved (`TOUCH_MOVED`) | 265 | 0 | 265 | 2172 | 3358 | 7170 |
+| bramble-scroll | gesture-scroll-update | 248 | 84 | 164 | 3381 | 12528 | 51303 |
+| bramble-scroll | inertial-scroll-update | 7 | 7 | 0 | 45809 | 47851 | 47876 |
+| flame-scroll | present-stage | 298 | 281 | 17 | 12223 | 27624 | 40916 |
+| oriole-rendering | presented (`STATE_PRESENTED_ALL`) | 672 | 672 | 0 | 21271 | 46345 | 96746 |
+| oriole-rendering | no-update | 62 | 12 | 50 | 81 | 125 | 32859 |
+| oriole-rendering | dropped (`STATE_DROPPED`) | 2 | 0 | 2 | 16176 | 16305 | 16305 |
 
-| Policy | Decoded | Detector calls | Recall | Misses | False alarms |
-| --- | --- | --- | --- | --- | --- |
-| full frame | 200 | 200 | 2/2 | none | 0 |
-| uniform 1 Hz | 200 | 10 | 1/2 | `proof-short` (sampling miss) | 0 |
-| motion 1 Hz | 200 | 4 | 2/2 | none | 0 |
+Other facts the same run locks, and the unit test checks:
 
-Short delay and long delay on full frame are 0 ms. The long event's first uniform hit is at 6000 ms. Continuous frames inside one event contribute one true positive. A unit test also covers a negative frame splitting a run so the second run is a false alarm rather than a second true positive, and one detection interval covering two events counting as a single match.
+- bramble VSync gaps: 132, midpoint 16,719 µs. The trace does not record `interval_us`.
+- oriole `BeginImplFrame`: 740 events, `interval_us` 16666 and 16666.
+- Presented slices with duration in `[46000, 47000)` µs: 631.
+- Scored rows across the file: 1,554.
+- The two `STATE_DROPPED` durations are under 16,666 µs. All 672 `STATE_PRESENTED_ALL` durations are over it. PipelineReporter duration is not Chrome’s dropped-frame flag.
+- Flame present-stage durations include the wait for presentation. 281 over the line is not a dropped-frame rate.
 
-`absent-false` full frame: denominator 0, `recall_defined` false, 1 false alarm. `noisy-absent` is in the same staged aggregate, so its false alarm stays in the full-frame false-alarm total (2 across the set) instead of being dropped as a noisy scene.
+In milliseconds, the first-screen sentence is: all 265 touch-move latencies finished in 7.170 ms or less; all 7 fling updates took between 45.809 ms and 47.876 ms; 84 of 248 gesture-scroll updates ran past 16.666 ms.
 
-`variable-timing` full frame hits `var-long` at frame index 7, presentation time 2500 ms. Index 7 at the container 20 fps would be 350 ms. The report uses the session log. One frame in that clip has a null timestamp and is counted in `frames_missing_timestamp`.
+## What this does not validate
 
-`edge-entry` includes a hit at 0 ms and a hit at the last frame, 9950 ms.
+- It does not estimate how often a phone drops a frame in ordinary use. These are three published test traces.
+- It does not treat a long `PipelineReporter` or a long present-stage slice as a missed deadline.
+- The 16,666 µs line on bramble and flame is a comparison with the interval the oriole trace records. It is not a field in those two files. Bramble’s own median VSync gap is 16.719 ms, 53 µs longer than the line.
 
-Staged aggregate, decision threshold 0 misses:
+## Synthetic fixture self-check
 
-- full frame: 6/6, 815 detector calls, 2 false alarms, 816 decoded frames
-- uniform 1 Hz: 3 sampling misses (`proof-short`, `edge-end`, `var-short`), 47 calls
-- uniform 5 Hz: 0 misses, 214 calls
-- motion 1 Hz: 0 misses, 15 calls, and that is the recommendation
-
-The recommendation text states the threshold of 0. Decoded frames are not reduced. The HTML report names `proof-short`, prints `undefined` for the event-free denominator, and states that the result is not a protective or operational control.
-
-## Rejected inputs
-
-| Command | Exit | Category |
-| --- | --- | --- |
-| `validate` on `fixtures/invalid/overlap` | 3 | `overlapping_labels` |
-| `validate` on `fixtures/invalid/truncated.mp4` | 3 | `unreadable_media` |
-| `validate --max-bytes 100` on `proof-10s` | 3 | `oversized_media` |
-| labels with `class` `person` | 3 | `unsupported_class` |
-| `eval` of the truncated file | 3 | `unreadable_media` |
-| dataset path containing `..` | thrown | `invalid_labels` |
-
-Stderr for those CLI cases is a JSON object with `status`, `category`, and `message`. Stdout is empty. A successful `validate` prints `status` `ok` on stdout.
-
-## Trust boundary
-
-- Media, labels, timestamps, and the dataset file are local inputs. The dataset loader rejects absolute paths and `..`.
-- Decode uses the ffmpeg file backend only. Camera backends are not opened.
-- Writes for `compare` are `report.json`, `report.html`, and, with `--score-trace`, `scores.jsonl`, all as single file names under `--output`.
-- There is no network call, no shell-out, and no model file on the eval path.
-- Label size, frame count, pixel size, duration, and the in-zone buffer are capped.
-- nlohmann/json 3.11.3 is vendored (MIT). OpenCV and libavutil come from the distro packages (Apache-2.0 and LGPL-2.1-or-later). No advisory scan beyond pinning these versions was available offline; the input caps are the mitigation for untrusted documents.
-- The color threshold is the value frozen on `session-tune`. `compare --dataset staged` does not include `tune-red`.
-
-## Residual limits
-
-- H.264 4:2:0 changes the stored levels. The red test is wide enough that the committed clips decode to fraction 0 or 1, which the generator checks. A different encoder could break that. Regenerate and re-run the pixel check rather than loosening the test.
-- Uniform and motion still decode every frame. The report says so. Call-count savings are not decode savings.
-- This is one zone, one class, and one synthetic camera. It is not a measurement of a safety system.
+`ctest` still runs the staged-clip sampler. On this host, `framebudget compare --dataset staged --budgets 1,2,5` exited 0 and recommended motion at 1 Hz: 0 missed events, 15 detector calls, 816 decoded frames. The unit test still requires full-frame recall 2/2 and uniform 1 Hz missing `proof-short` on `fixtures/staged/proof-10s`. Those clips are generated. Their recall is not a property of the Perfetto traces and it is not shown on the demo page.

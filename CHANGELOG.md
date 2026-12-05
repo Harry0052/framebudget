@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- The public demo scores real Perfetto Chrome traces instead of a staged clip. `framebudget traces` reads `data/frames.json`.
+- Three Apache-2.0 test traces: a bramble scroll, a flame scroll, and an oriole rendering trace. Sources, checksums, and row counts are in `docs/data-sources.md`.
+- On the bramble trace, 265 touch-move latencies all finish within 7.170 ms, 84 of 248 gesture-scroll updates pass 16.666 ms, and all 7 fling updates take 45.809–47.876 ms.
+- The GitHub Pages view is JavaScript. It is not WebAssembly. CI builds the C++ program and prints the trace table.
+- The synthetic fixture sampler remains available as `compare --dataset staged` and is labeled as a fixture.
+
 ## 0.1.0
 
 First working release.

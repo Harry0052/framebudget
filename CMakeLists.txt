@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(framebudget VERSION 0.1.0 LANGUAGES CXX)
+project(framebudget VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -14,6 +14,7 @@ add_library(framebudget_core
   src/scoring.cpp
   src/evaluate.cpp
   src/report.cpp
+  src/frame_trace.cpp
   src/cli.cpp
 )
 target_include_directories(framebudget_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -36,7 +37,9 @@ target_compile_options(framebudget PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
 add_executable(framebudget_tests tests/unit.cpp)
 target_link_libraries(framebudget_tests PRIVATE framebudget_core)
-target_compile_definitions(framebudget_tests PRIVATE FRAMEBUDGET_FIXTURES="${CMAKE_SOURCE_DIR}/fixtures")
+target_compile_definitions(framebudget_tests PRIVATE
+  FRAMEBUDGET_FIXTURES="${CMAKE_SOURCE_DIR}/fixtures"
+  FRAMEBUDGET_TRACE_DATA="${CMAKE_SOURCE_DIR}/data/frames.json")
 target_compile_options(framebudget_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
 enable_testing()

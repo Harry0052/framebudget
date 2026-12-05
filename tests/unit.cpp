@@ -2,6 +2,7 @@
 #include "cli.hpp"
 #include "error.hpp"
 #include "evaluate.hpp"
+#include "frame_trace.hpp"
 #include "labels.hpp"
 #include "scoring.hpp"
 #include "sha256.hpp"
@@ -488,6 +489,147 @@ void test_cli() {
   CHECK(out.find("\"status\"") != std::string::npos);
 }
 
+const fb::TraceSeries* series_named(const fb::TraceRecord& trace, const std::string& id) {
+  for (const fb::TraceSeries& series : trace.series) {
+    if (series.id == id) return &series;
+  }
+  throw std::runtime_error("missing series " + id);
+}
+
+const fb::TraceRecord* trace_named(const fb::TraceDocument& doc, const std::string& id) {
+  for (const fb::TraceRecord& trace : doc.traces) {
+    if (trace.id == id) return &trace;
+  }
+  throw std::runtime_error("missing trace " + id);
+}
+
+void test_traces() {
+  fb::TraceSeries tiny;
+  tiny.id = "tiny";
+  tiny.slice = "EventLatency";
+  tiny.samples = {{0, 10}, {1, 40}, {2, 20}, {3, 30}};
+  const fb::SeriesScore mid = fb::score_series(tiny, 25);
+  CHECK(mid.rows == 4);
+  CHECK(mid.over_budget == 2);
+  CHECK(mid.within_budget == 2);
+  CHECK(mid.min_us == 10);
+  CHECK(mid.max_us == 40);
+  CHECK(mid.mid_us == 30);
+
+  const fb::TraceDocument doc = fb::load_trace_document(FRAMEBUDGET_TRACE_DATA);
+  CHECK(doc.schema == "framebudget.traces/1");
+  CHECK(doc.budget_us == 16666);
+  CHECK(doc.traces.size() == 3);
+
+  const fb::TraceRecord& bramble = *trace_named(doc, "bramble-scroll");
+  CHECK(bramble.licence == "Apache-2.0");
+  CHECK(bramble.sha256 == "25f78adb06ccbff3bc0d5a80993370c22eadc6685d66b005f1a35268752f847f");
+  CHECK(bramble.fingerprint.find("google/bramble/") == 0);
+  CHECK(bramble.slice_rows == 42021);
+  CHECK(bramble.vsync.present);
+  CHECK(bramble.vsync.events == 133);
+  CHECK(bramble.vsync.gaps == 132);
+  CHECK(bramble.vsync.mid_us == 16719);
+  CHECK(bramble.budget_recorded == false);
+  const fb::SeriesScore touch = fb::score_series(*series_named(bramble, "touch-moved"), doc.budget_us);
+  CHECK(touch.rows == 265);
+  CHECK(touch.over_budget == 0);
+  CHECK(touch.within_budget == 265);
+  CHECK(touch.max_us == 7170);
+  CHECK(touch.min_us == 2172);
+  CHECK(touch.mid_us == 3358);
+  const fb::SeriesScore gesture = fb::score_series(*series_named(bramble, "gesture-scroll-update"), doc.budget_us);
+  CHECK(gesture.rows == 248);
+  CHECK(gesture.over_budget == 84);
+  CHECK(gesture.within_budget == 164);
+  CHECK(gesture.min_us == 3381);
+  CHECK(gesture.max_us == 51303);
+  CHECK(gesture.mid_us == 12528);
+  const fb::SeriesScore fling = fb::score_series(*series_named(bramble, "inertial-scroll-update"), doc.budget_us);
+  CHECK(fling.rows == 7);
+  CHECK(fling.over_budget == 7);
+  CHECK(fling.min_us == 45809);
+  CHECK(fling.max_us == 47876);
+  CHECK(fling.mid_us == 47851);
+
+  const fb::TraceRecord& flame = *trace_named(doc, "flame-scroll");
+  CHECK(flame.fingerprint.find("google/flame/") == 0);
+  CHECK(flame.slice_rows == 20679);
+  const fb::SeriesScore present = fb::score_series(*series_named(flame, "present-stage"), doc.budget_us);
+  CHECK(present.rows == 298);
+  CHECK(present.over_budget == 281);
+  CHECK(present.within_budget == 17);
+  CHECK(present.min_us == 12223);
+  CHECK(present.mid_us == 27624);
+  CHECK(present.max_us == 40916);
+
+  const fb::TraceRecord& oriole = *trace_named(doc, "oriole-rendering");
+  CHECK(oriole.fingerprint.find("google/oriole/") == 0);
+  CHECK(oriole.budget_recorded == true);
+  CHECK(oriole.begin_impl_frame.present);
+  CHECK(oriole.begin_impl_frame.events == 740);
+  CHECK(oriole.begin_impl_frame.min_us == 16666);
+  CHECK(oriole.begin_impl_frame.max_us == 16666);
+  CHECK(oriole.slice_rows == 111472);
+  const fb::TraceSeries& presented = *series_named(oriole, "presented");
+  const fb::SeriesScore presented_score = fb::score_series(presented, doc.budget_us);
+  CHECK(presented_score.rows == 672);
+  CHECK(presented_score.over_budget == 672);
+  CHECK(presented_score.within_budget == 0);
+  CHECK(presented_score.min_us == 21271);
+  CHECK(presented_score.mid_us == 46345);
+  CHECK(presented_score.max_us == 96746);
+  CHECK(fb::count_duration_band(presented, 46000, 47000) == 631);
+  const fb::SeriesScore dropped = fb::score_series(*series_named(oriole, "dropped"), doc.budget_us);
+  CHECK(dropped.rows == 2);
+  CHECK(dropped.over_budget == 0);
+  CHECK(dropped.min_us == 16176);
+  CHECK(dropped.max_us == 16305);
+  const fb::SeriesScore no_update = fb::score_series(*series_named(oriole, "no-update"), doc.budget_us);
+  CHECK(no_update.rows == 62);
+  CHECK(no_update.over_budget == 12);
+
+  int scored = 0;
+  for (const fb::TraceRecord& trace : doc.traces) {
+    for (const fb::TraceSeries& series : trace.series) scored += static_cast<int>(series.samples.size());
+  }
+  CHECK(scored == 1554);
+
+  const std::string report_dir = "out/unit-traces";
+  std::filesystem::remove_all(report_dir);
+  std::string out;
+  std::string err;
+  const int code = call_cli({"framebudget", "traces", "--input", FRAMEBUDGET_TRACE_DATA, "--output", report_dir}, out, err);
+  CHECK(code == 0);
+  const auto summary = nlohmann::json::parse(out);
+  CHECK(summary.at("status") == "complete");
+  CHECK(summary.at("budget_us") == 16666);
+  bool saw_gesture = false;
+  for (const auto& trace : summary.at("traces")) {
+    if (trace.at("id") != "bramble-scroll") continue;
+    for (const auto& series : trace.at("series")) {
+      if (series.at("id") == "gesture-scroll-update") {
+        saw_gesture = true;
+        CHECK(series.at("over_budget") == 84);
+        CHECK(series.at("rows") == 248);
+      }
+    }
+  }
+  CHECK(saw_gesture);
+  CHECK(std::filesystem::exists(report_dir + "/report.json"));
+  CHECK(err.find("over 84") != std::string::npos || err.find("over 84\n") != std::string::npos || err.find("  over 84  ") != std::string::npos);
+
+  const std::string bad_path = "out/bad-traces.json";
+  std::filesystem::create_directories("out");
+  {
+    std::ofstream bad(bad_path);
+    bad << "{}\n";
+  }
+  const int bad = call_cli({"framebudget", "traces", "--input", bad_path}, out, err);
+  CHECK(bad == 3);
+  CHECK(parse_last_json(err).at("category") == "invalid_trace");
+}
+
 }  // namespace
 
 int main() {
@@ -497,6 +639,7 @@ int main() {
     test_label_rejection();
     test_fixtures();
     test_cli();
+    test_traces();
   } catch (const std::exception& err) {
     std::cerr << "exception: " << err.what() << "\n";
     return 1;

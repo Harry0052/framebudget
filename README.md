@@ -1,96 +1,94 @@
 # FrameBudget
 
-FrameBudget compares frame budgets against short staged events. It answers a narrow question for one fixed camera: if the same color-and-region detector runs on every frame, on a uniform clock, or only after a bounded motion trigger, which labeled zone intrusions does each policy miss, and how many frames were decoded versus how many times the detector ran.
+**Live demo:** https://harry0052.github.io/framebudget/
 
-The clips in this repository are synthetic. A red square stands in for a foam parcel entering a marked empty zone. The report describes that clip. It is not a detector of real emergencies, and it is not a protective or operational control.
+`.github/workflows/pages.yml` publishes that site with `actions/configure-pages`, `actions/upload-pages-artifact`, and `actions/deploy-pages`. The repository has to use GitHub Actions as its Pages source (`build_type=workflow`) before the URL serves the bundle.
 
-## Install
+Secondary copy: https://framebudget-demo.harrymalhi.chatgpt.site
 
-Tested on Ubuntu 24.04 with g++ 13 and OpenCV 4.6.
+[![CI](https://github.com/Harry0052/framebudget/actions/workflows/ci.yml/badge.svg)](https://github.com/Harry0052/framebudget/actions/workflows/ci.yml)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+
+FrameBudget scores real Chrome frame slices from public Perfetto traces against one refresh, 16.666 ms. The program CI compiles is **C++17**. The page is **JavaScript** that scores the same extract. It is not WebAssembly, and it does not decode video.
+
+On the Perfetto scroll trace recorded on a `google/bramble` userdebug build (Pixel 4a (5G)), all **265** touch-move latencies finished in **7.170 ms** or less. All **7** fling updates took between **45.809 ms** and **47.876 ms**. **84 of 248** gesture-scroll updates ran past 16.666 ms. Source, licence, and row counts are in [docs/data-sources.md](docs/data-sources.md). The same counts are what `framebudget traces` prints.
+
+![FrameBudget demo. 265 of 265 touch-moves sit inside one refresh, 84 of 248 gesture-scroll updates sit past it, and all 7 flings sit past it.](docs/demo.png)
+
+```mermaid
+flowchart LR
+  subgraph sources [Apache-2.0 Perfetto test traces]
+    Bramble[bramble scroll]
+    Flame[flame scroll]
+    Oriole[oriole rendering]
+  end
+  TP[trace_processor_shell v59.1]
+  Extract[tools/extract_frames.py]
+  JSON[data/frames.json]
+  CPP[C++ framebudget traces]
+  JS[JavaScript score.mjs]
+  Pages[GitHub Pages]
+  Bramble --> Extract
+  Flame --> Extract
+  Oriole --> Extract
+  TP --> Extract
+  Extract --> JSON
+  JSON --> CPP
+  JSON --> JS
+  JS --> Pages
+  CPP --> Report[report.json]
+```
+
+## What a count means
+
+A slice is over the line when its duration is greater than 16,666 µs. On `chrome_rendering_desktop.pftrace` that number is the trace’s own refresh: `Scheduler::BeginImplFrame` records `interval_us` 16666 on all 740 events. The scroll traces do not record `interval_us`. Their slices are compared with the same 16,666 µs, and the bramble file’s median gap between VSync timestamps is 16.719 ms (132 gaps).
+
+`EventLatency` is Chrome’s latency for one input event. `PipelineReporter` duration is pipeline latency until presentation. Chrome’s `STATE_DROPPED` label is a different field. On the oriole trace the 2 dropped reporters last 16.176 ms and 16.305 ms, and all 672 presented reporters last longer than 16.666 ms. The duration is not the dropped-frame flag. 631 of those 672 presented slices fall between 46.000 ms and 46.999 ms.
+
+The present-stage slices on the flame trace include the wait until presentation. 281 of 298 are longer than 16.666 ms. That is not a dropped-frame count.
+
+## Build
+
+Tested on Ubuntu 24.04 with g++ 13 and OpenCV 4.6. OpenCV is only used by the synthetic fixture commands. `traces` reads JSON.
 
 ```sh
 sudo apt-get update
 sudo apt-get install -y build-essential cmake pkg-config libopencv-dev libavutil-dev
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+CXX=g++ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ctest --test-dir build --output-on-failure
+./build/framebudget traces --input data/frames.json --output out/traces
+node tools/verify-web.mjs
 ```
 
-If `c++` is not g++, configure with `CXX=g++`. No network access is required after those packages are installed. The demo does not download weights or video.
+If `c++` is not g++, keep `CXX=g++`. The trace command does not download anything. Regenerating `data/frames.json` does: `python3 tools/extract_frames.py` fetches the pinned traces and Perfetto’s `trace_processor_shell` v59.1 for linux-amd64, checks SHA-256, and rewrites the extract.
 
-Optional: address and undefined-behavior sanitizers.
+To view the page locally, copy `web/` and `data/frames.json` into one directory and serve it. Asset URLs are relative, so the same files work at `https://harry0052.github.io/framebudget/`.
+
+Optional sanitizer build:
 
 ```sh
-cmake -S . -B build-san -DCMAKE_BUILD_TYPE=Debug -DFRAMEBUDGET_SANITIZERS=ON
+CXX=g++ cmake -S . -B build-san -DCMAKE_BUILD_TYPE=Debug -DFRAMEBUDGET_SANITIZERS=ON
 cmake --build build-san -j
 ctest --test-dir build-san --output-on-failure
 ```
 
-## Demo
+## Traces
 
-From the repository root:
+| Id | File | Device fingerprint | Scored rows | Slices in the trace |
+| --- | --- | --- | ---: | ---: |
+| `bramble-scroll` | `scrolling_with_blocked_nonblocked_frames.pftrace` | `google/bramble/...Tiramisu...` | 520 | 42,021 |
+| `flame-scroll` | `chrome_scroll_without_vsync.pftrace` | `google/flame/...Android 10...` | 298 | 20,679 |
+| `oriole-rendering` | `chrome_rendering_desktop.pftrace` | `google/oriole/...Android 12...` | 736 | 111,472 |
 
-```sh
-./build/framebudget compare --dataset staged --budgets 1,2,5 --output out/demo
-```
+1,554 scored rows in total, taken from 174,172 slices. Full URLs, checksums, and the licence are in [docs/data-sources.md](docs/data-sources.md). Measured counts are in [docs/validation.md](docs/validation.md).
 
-Stdout is a JSON summary. The table and the recommendation are on stderr. The files to read are:
+## Synthetic fixtures
 
-- `out/demo/report.json`
-- `out/demo/report.html`
+`framebudget compare --dataset staged` still scores the generated clips under `fixtures/`. Those clips are a sampler self-check (a red square on a fixed camera). They are not the demo, and a recall number from them is not a measurement of a phone. The unit test still requires the old proof case: full frame 2/2, uniform at 1 Hz misses `proof-short`.
 
-On the committed `proof-10s` clip (10 seconds, 20 fps, zone at x=120 y=80 w=80 h=80):
+## Layout
 
-| Policy | Decoded frames | Detector calls | Recall | Missed |
-| --- | --- | --- | --- | --- |
-| Full frame | 200 | 200 | 2/2 | none |
-| Uniform at 1 Hz | 200 | 10 | 1/2 | `proof-short` (0.20 s, a sampling miss) |
+Stdout of `traces` is JSON. The table goes to stderr. Exit codes: 0 success, 2 usage, 3 rejected input, 4 unexpected failure. The extract contract is in [docs/schema.md](docs/schema.md).
 
-The long event is 6.00–8.00 s and is found by both. The short event is 2.20–2.40 s. Sampling at integer seconds does not land inside it. Both policies still decode all 200 frames. The call reduction is not a decode reduction.
-
-Across the staged eval set the recommendation at a decision threshold of **0 observed misses** is **motion at 1 Hz** (15 detector calls, 0 misses). Uniform at 1 Hz misses three short events. Uniform at 5 Hz also has 0 misses and uses more detector calls. Full-frame recall on the set is 6/6, with 2 false alarms on the event-free clips. Those clips have an undefined recall denominator, not a recall of zero. The HTML report states the threshold next to the recommendation.
-
-Other checks the same command covers:
-
-- `edge-entry` hits the first frame and the last frame.
-- `variable-timing` times `var-long` from the session log (frame 7 at 2500 ms), not from index divided by container fps. One frame has no timestamp.
-- `absent-false` and `noisy-absent` contribute false alarms and no events. The noisy clip stays in that count.
-
-`tune-red` is `session-tune`. It is how the color threshold 0.5 was chosen (decoded fraction 1 inside the interval, 0 outside) and it is not part of `--dataset staged`.
-
-## Other commands
-
-```sh
-./build/framebudget validate \
-  --media fixtures/staged/proof-10s/clip.mp4 \
-  --labels fixtures/staged/proof-10s/labels.json \
-  --timestamps fixtures/staged/proof-10s/timestamps.json
-
-./build/framebudget eval \
-  --media fixtures/staged/proof-10s/clip.mp4 \
-  --labels fixtures/staged/proof-10s/labels.json \
-  --timestamps fixtures/staged/proof-10s/timestamps.json \
-  --policy uniform --budget 1 --output out/eval
-```
-
-`validate` exits 0 for that clip and prints `status: ok`. It exits 3 for `fixtures/invalid/overlap` (`overlapping_labels`), `fixtures/invalid/truncated.mp4` (`unreadable_media`), and a real clip passed with `--max-bytes 100` (`oversized_media`). The message names the category and what to change.
-
-`--score-trace` writes `scores.jsonl` under `--output` for a later comparison against another detector. This release does not ship a neural model. Replacing the color test is future work; the sampler and the scorer stay the ones measured here.
-
-Exit codes: 0 success, 2 usage, 3 rejected input, 4 unexpected failure. Contract details are in [docs/schema.md](docs/schema.md).
-
-## What the policies are
-
-- **Full frame** runs the detector on every timestamped frame. That column is the detector reference.
-- **Uniform** picks the frame nearest each `k / budget` second.
-- **Motion** always scores the first timestamped frame, then at most `budget` frames per second whose in-zone change clears the motion threshold.
-
-A miss that full frame also misses is a detector miss. A miss that only the sampled policy misses is a sampling miss. Contiguous hits inside one labeled interval are one true positive.
-
-## Fixtures and licenses
-
-Clips are original synthetic media produced by `tools/generate_fixtures.py` (seed 19001) and checked into the repo. Terms, checksums, and the encoder line are in `fixtures/manifest.json`. Regenerating them needs `ffmpeg` on `PATH` and is optional for the demo.
-
-Code is MIT. See [LICENSE](LICENSE), [NOTICE](NOTICE), and [CHANGELOG.md](CHANGELOG.md). OpenCV is Apache-2.0. nlohmann/json 3.11.3 is MIT and vendored. libavutil is LGPL-2.1-or-later and is linked dynamically. The Ubuntu ffmpeg used to encode the clips is a GPL build and is not shipped.
-
-To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).
+Code is MIT. Third-party terms are in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES). To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, see [SECURITY.md](SECURITY.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
